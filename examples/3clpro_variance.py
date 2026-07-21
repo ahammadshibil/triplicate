@@ -80,7 +80,12 @@ def build_manifest(sequence: str, smiles: str, digest: str, weights_sha: str) ->
         container_digest=digest,
         seed=0,
         input_sha256=sha256_text(input_yaml),
-        extra={"input_yaml": input_yaml, "diffusion_samples": 1, "recycling_steps": 3},
+        extra={
+            "input_yaml": input_yaml,
+            "diffusion_samples": 1,
+            "recycling_steps": 3,
+            "ligand_asym_id": "B",  # matches the ligand id in INPUT_YAML
+        },
     )
 
 

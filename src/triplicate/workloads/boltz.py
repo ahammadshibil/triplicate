@@ -7,6 +7,15 @@ The executor pins what is *requested*. Only this side can enforce what the
 workload actually does with it, which is why seeding and weight verification
 live here rather than in the caller.
 
+Output layout, read off boltz's BoltzWriter rather than assumed:
+
+    <out_dir>/.../<record_id>/<record_id>_model_<rank>.cif
+    <out_dir>/.../<record_id>/confidence_<record_id>_model_<rank>.json
+    <out_dir>/.../<record_id>/affinity_<record_id>.json
+
+`rank` orders models by confidence descending, so model_0 is the most
+confident one rather than the first diffusion sample.
+
 Not exercised in CI — needs Boltz, weights and a GPU.
 """
 
@@ -90,20 +99,60 @@ def resolve_weights(cache_dir: str | Path | None = None) -> Path:
     return checkpoints[0]
 
 
-def parse_ligand_coords(cif_path: str | Path) -> list[tuple[float, float, float]]:
-    """Heavy-atom coordinates of the ligand, in file order.
+def tokenize_cif_row(line: str) -> list[str]:
+    """Split a CIF data row, respecting quoting.
 
-    Reads the mmCIF atom_site loop directly rather than pulling in a parser —
-    the fields needed are few and fixed, and a dependency-free package is easier
-    to pin. Hydrogens are skipped: Boltz does not place them meaningfully and
-    including them would dilute the RMSD.
+    Naive whitespace splitting silently corrupts rows containing quoted values
+    with spaces — a real case, since atom names like 'C 2' are quoted by the
+    writer. The corrupted row then fails to parse as a float and, if skipped,
+    disappears an atom without anyone noticing.
+    """
+    tokens: list[str] = []
+    i, n = 0, len(line)
+    while i < n:
+        if line[i].isspace():
+            i += 1
+            continue
+        if line[i] in "'\"":
+            quote = line[i]
+            i += 1
+            start = i
+            # A quote only closes when followed by whitespace or end of line.
+            while i < n and not (line[i] == quote and (i + 1 >= n or line[i + 1].isspace())):
+                i += 1
+            tokens.append(line[start:i])
+            i += 1
+        else:
+            start = i
+            while i < n and not line[i].isspace():
+                i += 1
+            tokens.append(line[start:i])
+    return tokens
+
+
+def parse_ligand_coords(
+    cif_path: str | Path, asym_id: str | None = None
+) -> list[tuple[float, float, float]]:
+    """Heavy-atom coordinates of one ligand chain, in file order.
+
+    Hydrogens are excluded — Boltz does not place them meaningfully and they
+    would dilute the RMSD.
+
+    A structure can hold several hetero chains: the ligand of interest plus
+    ions, cofactors or crystallisation additives. Merging them would let a
+    static ion mask a ligand that moved, so when more than one is present this
+    refuses to guess and `asym_id` must name the one to measure.
+
+    Malformed rows are fatal rather than skipped. The file is machine-written,
+    so a row this cannot read means the parser is wrong — and quietly dropping
+    atoms changes the RMSD without changing anything visible.
     """
     lines = Path(cif_path).read_text(encoding="utf-8").splitlines()
     columns: dict[str, int] = {}
-    coords: list[tuple[float, float, float]] = []
+    by_chain: dict[str, list[tuple[float, float, float]]] = {}
     in_loop = False
 
-    for line in lines:
+    for number, line in enumerate(lines, start=1):
         stripped = line.strip()
         if stripped.startswith("_atom_site."):
             columns[stripped.split(".", 1)[1]] = len(columns)
@@ -111,34 +160,58 @@ def parse_ligand_coords(cif_path: str | Path) -> list[tuple[float, float, float]
             continue
         if not in_loop:
             continue
-        if stripped.startswith("#") or not stripped:
-            if coords:
+        if not stripped or stripped.startswith(("#", "loop_", "_", "data_")):
+            if by_chain:
                 break
-            in_loop = False
-            columns = {}
+            in_loop, columns = False, {}
             continue
 
-        fields = stripped.split()
-        if len(fields) < len(columns):
-            continue
-        try:
-            group = fields[columns["group_PDB"]]
-            element = fields[columns["type_symbol"]]
-            if group != "HETATM" or element == "H":
-                continue
-            coords.append(
-                (
-                    float(fields[columns["Cartn_x"]]),
-                    float(fields[columns["Cartn_y"]]),
-                    float(fields[columns["Cartn_z"]]),
-                )
+        fields = tokenize_cif_row(stripped)
+        if len(fields) != len(columns):
+            raise ValueError(
+                f"{cif_path}:{number} has {len(fields)} values for "
+                f"{len(columns)} columns"
             )
-        except (KeyError, IndexError, ValueError):
+
+        missing = {"group_PDB", "type_symbol", "Cartn_x", "Cartn_y", "Cartn_z"} - set(columns)
+        if missing:
+            raise ValueError(f"{cif_path} atom_site loop lacks {sorted(missing)}")
+
+        if fields[columns["group_PDB"]] != "HETATM":
+            continue
+        if fields[columns["type_symbol"]].upper() == "H":
             continue
 
-    if not coords:
+        chain = fields[columns["label_asym_id"]] if "label_asym_id" in columns else ""
+        try:
+            point = (
+                float(fields[columns["Cartn_x"]]),
+                float(fields[columns["Cartn_y"]]),
+                float(fields[columns["Cartn_z"]]),
+            )
+        except ValueError as exc:
+            raise ValueError(f"{cif_path}:{number} has unreadable coordinates") from exc
+        by_chain.setdefault(chain, []).append(point)
+
+    if not by_chain:
         raise ValueError(f"no ligand heavy atoms found in {cif_path}")
-    return coords
+
+    if asym_id is not None:
+        if asym_id not in by_chain:
+            raise ValueError(
+                f"no hetero chain {asym_id!r} in {cif_path}; "
+                f"found {sorted(by_chain)}"
+            )
+        return by_chain[asym_id]
+
+    if len(by_chain) > 1:
+        sizes = ", ".join(f"{k} ({len(v)} atoms)" for k, v in sorted(by_chain.items()))
+        raise ValueError(
+            f"{cif_path} has {len(by_chain)} hetero chains: {sizes}. "
+            f"Name one via asym_id — merging them would let a static ion "
+            f"conceal a ligand that moved."
+        )
+    return next(iter(by_chain.values()))
 
 
 def run(manifest_json: str) -> dict[str, Any]:
@@ -185,7 +258,9 @@ def run(manifest_json: str) -> dict[str, Any]:
         if not structures:
             raise RuntimeError(f"boltz produced no structure under {out_dir}")
 
-        coords = parse_ligand_coords(structures[0])
+        # model_0 is the highest-confidence model, not the first diffusion
+        # sample — the writer ranks by confidence descending.
+        coords = parse_ligand_coords(structures[0], extra.get("ligand_asym_id"))
         confidence = _read_sidecar(structures[0], "confidence")
         affinity = _read_sidecar(structures[0], "affinity")
 

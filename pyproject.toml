@@ -14,7 +14,9 @@ keywords = ["reproducibility", "protein", "binding-affinity", "evaluation"]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+# modelcif/ihm generate CIF fixtures with the same writer Boltz uses, so
+# the parser is tested against real output rather than an approximation.
+dev = ["pytest>=8.0", "modelcif>=1.7", "ihm>=2.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/triplicate"]
