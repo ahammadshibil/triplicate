@@ -98,6 +98,11 @@ def main() -> int:
         "--smiles", required=True, help="ligand SMILES; verify it against its source"
     )
     parser.add_argument("--n", type=int, default=5, help="replicates")
+    parser.add_argument(
+        "--weights-volume",
+        required=True,
+        help="Modal volume holding the checkpoint; mounted read-only at /weights",
+    )
     parser.add_argument("--gpu", default="A100")
     parser.add_argument("--timeout", type=float, default=1800.0)
     parser.add_argument("--out", type=Path, default=Path("runs"))
@@ -114,6 +119,7 @@ def main() -> int:
         workload=boltz.run,
         gpu=args.gpu,
         timeout_s=int(args.timeout),
+        weights_volume=args.weights_volume,
     )
 
     with app.run():

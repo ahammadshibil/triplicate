@@ -53,6 +53,43 @@ def seed_everything(seed: int) -> None:
         pass
 
 
+def resolve_weights(cache_dir: str | Path | None = None) -> Path:
+    """Locate the checkpoint to verify.
+
+    Read from the environment rather than the manifest on purpose. A mount path
+    is a property of the machine, not of the experiment — putting it in the
+    manifest would change the run id when the same experiment is run somewhere
+    else, which is exactly what a content address should not do.
+
+    Globs rather than assuming a filename, and refuses to choose when several
+    checkpoints are present: silently verifying the wrong one would be worse
+    than failing.
+    """
+    named = os.environ.get("BOLTZ_WEIGHTS")
+    if named:
+        path = Path(named)
+        if not path.is_file():
+            raise FileNotFoundError(f"BOLTZ_WEIGHTS points at {path}, which is not a file")
+        return path
+
+    root = Path(cache_dir or os.environ.get("BOLTZ_CACHE", "/weights"))
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"weights directory {root} does not exist. Mount the weights volume "
+            f"or set BOLTZ_CACHE."
+        )
+    checkpoints = sorted(root.rglob("*.ckpt"))
+    if not checkpoints:
+        raise FileNotFoundError(f"no .ckpt found under {root}")
+    if len(checkpoints) > 1:
+        names = ", ".join(c.name for c in checkpoints)
+        raise ValueError(
+            f"{len(checkpoints)} checkpoints under {root} ({names}); "
+            f"set BOLTZ_WEIGHTS to name the one this manifest pins"
+        )
+    return checkpoints[0]
+
+
 def parse_ligand_coords(cif_path: str | Path) -> list[tuple[float, float, float]]:
     """Heavy-atom coordinates of the ligand, in file order.
 
@@ -115,10 +152,7 @@ def run(manifest_json: str) -> dict[str, Any]:
     seed = int(manifest["seed"])
     extra = manifest.get("extra", {})
 
-    weights_path = extra.get("weights_path")
-    if weights_path:
-        verify_weights(weights_path, manifest["weights_sha256"])
-
+    verify_weights(resolve_weights(), manifest["weights_sha256"])
     seed_everything(seed)
 
     input_yaml = extra.get("input_yaml")
