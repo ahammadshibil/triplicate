@@ -27,8 +27,6 @@ from triplicate.manifest import Manifest, sha256_text
 from triplicate.modal_executor import ModalExecutor, build_app
 from triplicate.workloads import boltz
 
-# 3CLPro catalytic domain with a co-crystallised inhibitor. Sequence elided —
-# supply the real one via --fasta before running anything you intend to cite.
 INPUT_YAML = """\
 version: 1
 sequences:
@@ -43,8 +41,34 @@ properties:
       binder: B
 """
 
-# N3 inhibitor (PDB 6LU7), the canonical 3CLPro reference complex.
-DEFAULT_SMILES = "CC(C)CC(NC(=O)C(CC(C)C)NC(=O)OCc1ccccc1)C(=O)NC(CC1CCNC1=O)C=O"
+# No default ligand. Choosing one is a scientific decision, not a convenience:
+# most potent 3CLPro inhibitors (nirmatrelvir, N3, GC376) are covalent, and a
+# covalent warhead makes a poor subject for a pose-variance measurement because
+# the bond constrains placement in ways the model does not represent. Pass a
+# SMILES you have verified against its source — a wrong string here produces
+# confident, meaningless numbers.
+
+
+def read_single_record(path: Path) -> str:
+    """First sequence record only.
+
+    RCSB FASTA downloads carry every entity in the structure, ligands included.
+    Concatenating them would silently splice an inhibitor onto the protease.
+    """
+    records: list[tuple[str, list[str]]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith(">"):
+            records.append((line, []))
+        elif records and line.strip():
+            records[-1][1].append(line.strip())
+
+    if not records:
+        raise ValueError(f"{path} contains no FASTA records")
+    if len(records) > 1:
+        dropped = ", ".join(r[0].split("|")[0].lstrip(">") for r in records[1:])
+        print(f"note: {path.name} has {len(records)} records; using the first, "
+              f"ignoring {dropped}", file=sys.stderr)
+    return "".join(records[0][1])
 
 
 def build_manifest(sequence: str, smiles: str, digest: str, weights_sha: str) -> Manifest:
@@ -64,21 +88,24 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--digest", required=True, help="immutable image digest")
     parser.add_argument("--weights-sha256", required=True)
-    parser.add_argument("--fasta", type=Path, help="3CLPro sequence, one line")
-    parser.add_argument("--smiles", default=DEFAULT_SMILES)
+    parser.add_argument(
+        "--fasta",
+        type=Path,
+        default=Path(__file__).parent / "data" / "3clpro_6lu7.fasta",
+        help="protein sequence (default: 3CLPro chain A from PDB 6LU7)",
+    )
+    parser.add_argument(
+        "--smiles", required=True, help="ligand SMILES; verify it against its source"
+    )
     parser.add_argument("--n", type=int, default=5, help="replicates")
     parser.add_argument("--gpu", default="A100")
     parser.add_argument("--timeout", type=float, default=1800.0)
     parser.add_argument("--out", type=Path, default=Path("runs"))
     args = parser.parse_args()
 
-    if not args.fasta:
-        parser.error("--fasta is required; the placeholder sequence is not a real target")
-    sequence = "".join(
-        line.strip()
-        for line in args.fasta.read_text(encoding="utf-8").splitlines()
-        if not line.startswith(">")
-    )
+    if not args.fasta.exists():
+        parser.error(f"sequence file not found: {args.fasta}")
+    sequence = read_single_record(args.fasta)
 
     base = build_manifest(sequence, args.smiles, args.digest, args.weights_sha256)
     app, predict = build_app(
