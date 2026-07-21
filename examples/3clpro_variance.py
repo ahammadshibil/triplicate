@@ -41,7 +41,10 @@ properties:
       binder: B
 """
 
-# No default ligand. Choosing one is a scientific decision, not a convenience:
+# No default ligand. See examples/data/ligands.md for a verified non-covalent
+# choice (X77, PDB 6W63) and the provenance behind it.
+#
+# Choosing one is a scientific decision, not a convenience:
 # most potent 3CLPro inhibitors (nirmatrelvir, N3, GC376) are covalent, and a
 # covalent warhead makes a poor subject for a pose-variance measurement because
 # the bond constrains placement in ways the model does not represent. Pass a
