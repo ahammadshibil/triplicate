@@ -65,10 +65,25 @@ pytest
 |---|---|---|
 | **1. Provenance core** | Content-addressed manifests, replicate derivation, spread and range-compression statistics | **Done** |
 | **2. Execution substrate** | Per-run isolated containers, weight verification, hard timeouts at the container boundary. No shared namespace, no ambient credentials | **Done** — 42 tests. Live Modal path unexercised |
-| **3. First experiment** | Boltz-2 workload, pose comparison, 3CLPro replicate run | **Built, not run** — needs Modal credentials, a GPU and a container digest |
+| **3. First experiment** | Boltz-2 workload, pose comparison, 3CLPro replicate run | **Built, not run.** Parser verified against real modelcif output; `boltz predict` itself unexercised. Runnable on a single GPU without Docker or Modal |
 | **4. The evaluation** | Widen to leak-free splits and the affinity claim; publish tool and preprint | Planned |
 
 A broader tool layer was originally planned for phase 3 and has been deferred. Producing one real number matters more than breadth, and the first experiment needs none of it.
+
+### Running it without Docker or Modal
+
+`examples/kaggle_variance.py` runs the same experiment on a single GPU box — Kaggle, Colab, a workstation — using a subprocess-per-run local executor instead of containers.
+
+```bash
+pip install boltz==2.0.0
+python examples/kaggle_variance.py --smiles "<verified SMILES>" --n 3
+```
+
+It hashes whatever checkpoint Boltz downloaded and pins that, so every replicate is verified against the same file. With no container there is no image digest, so the environment is recorded as a hash of the package versions instead — weaker, since it captures neither the CUDA driver nor the base OS.
+
+Read the result accordingly: **a divergence found this way is real, a convergence is not a promise about other hardware.**
+
+The local executor is for one user on one machine and does not isolate anything — a subprocess inherits the parent's environment. Do not point it at inputs you did not write. What it does preserve is what affects the measurement: a fresh interpreter per replicate, so no state carries between runs, and a timeout that kills the process rather than asking a thread to stop.
 
 ### The first experiment
 

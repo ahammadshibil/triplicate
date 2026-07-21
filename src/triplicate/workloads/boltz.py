@@ -286,3 +286,32 @@ def _read_sidecar(structure_path: Path, kind: str) -> dict[str, Any] | None:
         return json.loads(candidates[0].read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+
+
+def _cli() -> int:
+    """Subprocess entry point used by LocalExecutor.
+
+    The payload goes to stdout behind a marker because Boltz, PyTorch Lightning
+    and tqdm all write there too; the marker is what lets the caller find the
+    result in the noise.
+    """
+    import sys
+
+    from triplicate.local_executor import RESULT_MARKER
+
+    if len(sys.argv) != 2:
+        print("usage: python -m triplicate.workloads.boltz '<manifest-json>'",
+              file=sys.stderr)
+        return 2
+    try:
+        payload = run(sys.argv[1])
+    except Exception as exc:  # surfaced to the parent via exit code + stderr
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print(RESULT_MARKER)
+    print(json.dumps(payload))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())
