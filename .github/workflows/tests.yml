@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      # A namespace package would silently merge with any other directory of
+      # the same name on the path. Catching that here is cheaper than debugging
+      # it on a machine where something else shadows it.
+      - name: Check the package is a real package
+        run: |
+          python -c "
+          import triplicate
+          assert triplicate.__file__ is not None, 'installed as a namespace package'
+          print('triplicate', triplicate.__version__, 'at', triplicate.__file__)
+          "
+
+      - name: Test
+        run: pytest -q
