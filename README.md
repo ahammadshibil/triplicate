@@ -28,7 +28,7 @@ Determinism is the point. Divergence you can measure is a finding. Divergence yo
 
 ## Status
 
-**Phase 2 of 4.** The provenance core and the execution substrate are implemented and tested. No model has been wired in yet, and nothing here has produced a published result.
+**Phase 3 of 4.** Provenance core, execution substrate and the first experiment are written and tested. Nothing has been run against a real model, and no result here is publishable yet.
 
 One caveat worth stating plainly: the Modal executor's result handling is covered by tests, but the path that actually launches a container requires live Modal credentials and a GPU, and has not been exercised.
 
@@ -65,8 +65,21 @@ pytest
 |---|---|---|
 | **1. Provenance core** | Content-addressed manifests, replicate derivation, spread and range-compression statistics | **Done** |
 | **2. Execution substrate** | Per-run isolated containers, weight verification, hard timeouts at the container boundary. No shared namespace, no ambient credentials | **Done** — 42 tests. Live Modal path unexercised |
-| **3. Tool layer** | Commercially-clean subset of [Biomni](https://github.com/snap-stanford/Biomni)'s tool modules (Apache-2.0) | Planned |
-| **4. The evaluation** | Reproduce the Boltz-2 critiques under controlled conditions on leak-free splits; publish tool and preprint | Planned |
+| **3. First experiment** | Boltz-2 workload, pose comparison, 3CLPro replicate run | **Built, not run** — needs Modal credentials, a GPU and a container digest |
+| **4. The evaluation** | Widen to leak-free splits and the affinity claim; publish tool and preprint | Planned |
+
+The tool layer originally planned as phase 3 — a commercially-clean subset of [Biomni](https://github.com/snap-stanford/Biomni)'s modules — was deferred. Producing one real number matters more than breadth, and the first experiment needs none of it.
+
+### The first experiment
+
+`examples/3clpro_variance.py` runs SARS-CoV-2 main protease against Boltz-2 N times, varying only the seed, and reports the widest pairwise pose disagreement. 3CLPro is one of the two systems Wan, Zhang, Xue and Coveney used; they observed poses more than 10 Å apart, so that is the line the script checks against.
+
+```bash
+python examples/3clpro_variance.py \
+    --digest sha256:... --weights-sha256 ... --fasta 3clpro.fasta --n 5
+```
+
+Pose comparison uses no superposition, deliberately. Two poses from the same receptor frame are already comparable, and aligning them first would rotate away the disagreement being measured — a ligand in the wrong pocket would superpose onto the right one and score well.
 
 Phase 2 deliberately does not reuse the common pattern of `exec()`-ing model-generated code in the host process. Biomni's own README notes it "executes LLM-generated code with full system privileges" and should only be run sandboxed; that is correct for a single-user local tool and disqualifying for a shared one.
 

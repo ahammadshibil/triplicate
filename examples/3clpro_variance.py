@@ -1,0 +1,154 @@
+"""Reproduce the run-to-run pose instability reported for Boltz-2.
+
+Target: SARS-CoV-2 main protease (3CLPro), one of the two systems Wan, Zhang,
+Xue and Coveney used in arXiv:2603.05532, where they observed poses more than
+10 A apart between repeated runs of the same input.
+
+The question here is narrower than theirs and, as far as I can tell, unasked:
+holding model, weights, container and input fixed and varying only the seed,
+how far apart do the poses land?
+
+Requires Modal credentials, a GPU, and a Boltz-2 container digest. Nothing in
+this file has been run — see the README's status section.
+
+    python examples/3clpro_variance.py --digest sha256:... --n 5
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from triplicate.executor import run_replicates
+from triplicate.geometry import max_pairwise_rmsd, pairwise_rmsds
+from triplicate.manifest import Manifest, sha256_text
+from triplicate.modal_executor import ModalExecutor, build_app
+from triplicate.workloads import boltz
+
+# 3CLPro catalytic domain with a co-crystallised inhibitor. Sequence elided —
+# supply the real one via --fasta before running anything you intend to cite.
+INPUT_YAML = """\
+version: 1
+sequences:
+  - protein:
+      id: A
+      sequence: {sequence}
+  - ligand:
+      id: B
+      smiles: "{smiles}"
+properties:
+  - affinity:
+      binder: B
+"""
+
+# N3 inhibitor (PDB 6LU7), the canonical 3CLPro reference complex.
+DEFAULT_SMILES = "CC(C)CC(NC(=O)C(CC(C)C)NC(=O)OCc1ccccc1)C(=O)NC(CC1CCNC1=O)C=O"
+
+
+def build_manifest(sequence: str, smiles: str, digest: str, weights_sha: str) -> Manifest:
+    input_yaml = INPUT_YAML.format(sequence=sequence, smiles=smiles)
+    return Manifest(
+        model="boltz",
+        model_version="2.0.0",
+        weights_sha256=weights_sha,
+        container_digest=digest,
+        seed=0,
+        input_sha256=sha256_text(input_yaml),
+        extra={"input_yaml": input_yaml, "diffusion_samples": 1, "recycling_steps": 3},
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--digest", required=True, help="immutable image digest")
+    parser.add_argument("--weights-sha256", required=True)
+    parser.add_argument("--fasta", type=Path, help="3CLPro sequence, one line")
+    parser.add_argument("--smiles", default=DEFAULT_SMILES)
+    parser.add_argument("--n", type=int, default=5, help="replicates")
+    parser.add_argument("--gpu", default="A100")
+    parser.add_argument("--timeout", type=float, default=1800.0)
+    parser.add_argument("--out", type=Path, default=Path("runs"))
+    args = parser.parse_args()
+
+    if not args.fasta:
+        parser.error("--fasta is required; the placeholder sequence is not a real target")
+    sequence = "".join(
+        line.strip()
+        for line in args.fasta.read_text(encoding="utf-8").splitlines()
+        if not line.startswith(">")
+    )
+
+    base = build_manifest(sequence, args.smiles, args.digest, args.weights_sha256)
+    app, predict = build_app(
+        name="triplicate-3clpro",
+        container_digest=args.digest,
+        workload=boltz.run,
+        gpu=args.gpu,
+        timeout_s=int(args.timeout),
+    )
+
+    with app.run():
+        report = run_replicates(
+            ModalExecutor(predict=predict, gpu=args.gpu),
+            base,
+            n=args.n,
+            timeout_s=args.timeout,
+        )
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for result in report.replicates.results:
+        result.write(args.out / f"{result.run_id[:16]}.json")
+
+    print(f"base run id     {report.base_run_id[:16]}")
+    print(f"replicates      {report.n_succeeded}/{report.n_requested} succeeded")
+    if not report.complete:
+        print("INCOMPLETE — statistics below cover only the successful runs")
+    for failure in report.replicates.failed:
+        print(f"  seed {failure.manifest.seed}: {failure.status} — {failure.stderr[:120]}")
+
+    successful = report.replicates.succeeded
+    if len(successful) < 2:
+        print("\nfewer than 2 runs survived; nothing to compare")
+        return 1
+
+    poses = [[tuple(atom) for atom in r.output["ligand_coords"]] for r in successful]
+    atom_counts = {len(p) for p in poses}
+    if len(atom_counts) != 1:
+        print(f"\nligand atom counts differ across runs: {sorted(atom_counts)}")
+        print("poses are not comparable atom-for-atom; investigate before proceeding")
+        return 1
+
+    rmsds = pairwise_rmsds(poses)
+    worst = max_pairwise_rmsd(poses)
+    print(f"\npairwise RMSD   n={len(rmsds)}  min={min(rmsds):.2f}  max={worst:.2f} A")
+
+    affinities = [
+        r.output["affinity"]["affinity_pred_value"]
+        for r in successful
+        if r.output.get("affinity")
+    ]
+    if len(affinities) >= 2:
+        print(f"affinity        {min(affinities):.2f} to {max(affinities):.2f}")
+
+    summary = {
+        "base_run_id": report.base_run_id,
+        "n_requested": report.n_requested,
+        "n_succeeded": report.n_succeeded,
+        "max_pairwise_rmsd": worst,
+        "pairwise_rmsds": rmsds,
+        "affinities": affinities,
+    }
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+
+    # Wan et al. report >10 A divergence. Treating that as the line to beat.
+    print(
+        f"\n{'DIVERGENT' if worst > 10.0 else 'stable'} at the 10 A threshold "
+        f"(worst pair {worst:.2f} A)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
