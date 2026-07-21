@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "Triplicate: reproducible evaluation for biomolecular prediction models"
+message: >-
+  If you use this software, please cite it. If you use it to produce a
+  measurement, please also cite the model and weights version it measured —
+  a variance figure means nothing without them.
+type: software
+authors:
+  - family-names: Shibil
+    given-names: Ahammad
+repository-code: "https://github.com/ahammadshibil/triplicate"
+abstract: >-
+  Pins every variable that determines a biomolecular prediction — model
+  version, weights hash, container digest, seed, input — into a
+  content-addressed manifest, runs the same input N times, and reports how far
+  the answers spread. Built to make run-to-run variance measurable rather than
+  anecdotal.
+keywords:
+  - reproducibility
+  - protein structure prediction
+  - binding affinity
+  - benchmarking
+  - computational biology
+license: AGPL-3.0-or-later
+version: 0.0.1
