@@ -13,12 +13,18 @@ same on other hardware.
 
 On Kaggle: enable GPU and internet, then
 
-    !pip install -q boltz==2.0.0
-    !pip install -q git+https://github.com/ahammadshibil/triplicate.git
-    !python kaggle_variance.py --smiles "..." --n 3
+    !git clone -q https://github.com/ahammadshibil/triplicate.git
+    %cd triplicate
+    !pip install -q boltz==2.0.0 -e .
+    !python examples/kaggle_variance.py --smiles "<X77 or your own>" --n 3
 
-Weights download on first use (several GB). The script hashes whatever Boltz
-fetched and pins that, so every replicate is verified against the same file.
+Clone rather than `pip install git+...`: the wheel ships only the package, so
+an install alone gives you the library without this script or the sequence file
+it defaults to.
+
+Boltz requires Python >=3.10,<3.13. Weights download on first use (several GB);
+the script hashes whatever Boltz fetched and pins that, so every replicate is
+verified against the same file.
 """
 
 from __future__ import annotations
