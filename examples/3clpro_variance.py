@@ -1,12 +1,15 @@
 """Reproduce the run-to-run pose instability reported for Boltz-2.
 
-Target: SARS-CoV-2 main protease (3CLPro), one of the two systems Wan, Zhang,
-Xue and Coveney used in arXiv:2603.05532, where they observed poses more than
-10 A apart between repeated runs of the same input.
+Target: SARS-CoV-2 main protease (3CLPro), one of the two targets Wan, Zhang,
+Xue and Coveney used in arXiv:2603.05532.
 
-The question here is narrower than theirs and, as far as I can tell, unasked:
-holding model, weights, container and input fixed and varying only the seed,
-how far apart do the poses land?
+They measured run-to-run reproducibility for affinity only: re-running 793
+ligands gave a Pearson of 0.913, but absolute differences reached ~1.5 kcal/mol,
+which they did not account for. Their RMSDs are against experimental structures,
+not between runs.
+
+So the question here is one they did not ask: holding model, weights, container
+and input fixed and varying only the seed, how far apart do the poses land?
 
 Requires Modal credentials, a GPU, and a Boltz-2 container digest. Nothing in
 this file has been run — see the README's status section.
@@ -183,9 +186,11 @@ def main() -> int:
     }
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
-    # Wan et al. report >10 A divergence. Treating that as the line to beat.
+    # 2 A is the conventional docking-accuracy threshold. It normally compares a
+    # prediction against a crystal structure; between two runs of one model it is
+    # a weaker test, which is what would make failing it interesting.
     print(
-        f"\n{'DIVERGENT' if worst > 10.0 else 'stable'} at the 10 A threshold "
+        f"\n{'DIVERGENT' if worst > 2.0 else 'stable'} at the 2 A threshold "
         f"(worst pair {worst:.2f} A)"
     )
     return 0

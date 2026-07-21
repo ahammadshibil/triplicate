@@ -3,8 +3,9 @@
 Two questions this answers, both raised in the literature but neither yet
 measured under controlled conditions:
 
-1. How far apart are repeated runs of the same input? (Wan et al.,
-   arXiv:2603.05532, saw poses >10 A apart.)
+1. How far apart are repeated runs of the same input? Wan et al.
+   (arXiv:2603.05532) saw predicted affinities differ by up to ~1.5 kcal/mol
+   between runs and did not explain why.
 2. Does a model compress its predictions into a narrow band regardless of the
    true dynamic range? (Community observation that Boltz-2 collapses to roughly
    2 kcal/mol; see rowansci.com/blog/boltz2-benchmarks.)

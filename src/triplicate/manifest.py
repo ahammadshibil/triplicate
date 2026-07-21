@@ -83,9 +83,10 @@ def replicate_manifests(base: Manifest, n: int) -> list[Manifest]:
     """Derive n manifests differing only by seed.
 
     This is the core experiment: hold everything else fixed, vary the seed, and
-    measure how far the outputs spread. Wan et al. (arXiv:2603.05532) observed
-    Boltz-2 poses more than 10 A apart across runs; that is only measurable when
-    every other variable is pinned.
+    measure how far the outputs spread. Wan et al. (arXiv:2603.05532) saw
+    predicted affinities move up to ~1.5 kcal/mol between repeated runs without
+    identifying a cause; the equivalent question for poses is unmeasured. Either
+    is only answerable when every other variable is pinned.
     """
     if n < 2:
         raise ValueError("a replicate set needs at least 2 runs")

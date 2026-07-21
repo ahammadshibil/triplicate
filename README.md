@@ -12,11 +12,17 @@ Run it three times. Report the spread.
 
 Biomolecular prediction models are evaluated almost entirely on aggregate accuracy against public benchmarks. Three things that practice hides:
 
-**Run-to-run instability.** Wan, Zhang, Xue and Coveney ([arXiv:2603.05532](https://arxiv.org/abs/2603.05532)) ran Boltz-2 across ~38,000 compounds and found poses more than 10 Å apart between repeated runs of the same input, with no significant correlation on the top-100 compounds — the set that actually matters for lead selection. A single-run benchmark number cannot show you this.
+**Run-to-run instability, observed but unexplained.** Wan, Zhang, Xue and Coveney ([arXiv:2603.05532](https://arxiv.org/abs/2603.05532)) evaluated Boltz-2 on 16,780 compounds for 3CLPro and 21,702 for TNKS2. They re-ran a subset — 793 and 799 ligands — and found predicted affinities correlated well between runs (Pearson 0.913 and 0.962) but that *"absolute differences in predicted binding affinities between runs can reach ∼1.5 kcal/mol."* They do not explain the source, and note they held the pre-trained weights fixed, so training-seed uncertainty is not what they measured.
+
+Set that beside the compression figure below: if the model spans roughly 2 kcal/mol in total and moves up to 1.5 kcal/mol between runs of the same input, run-to-run noise is approaching the entire usable dynamic range.
+
+**And nobody has measured pose reproducibility at all.** Wan et al. report RMSDs against experimental structures, not between repeated runs. No published work I can find measures how far Boltz-2's *poses* move when only the seed changes. That is the gap this exists to close.
 
 **Regression to the mean.** Community benchmarking ([Rowan Scientific](https://rowansci.com/blog/boltz2-benchmarks)) repeatedly finds Boltz-2 compressing predictions into a roughly 2 kcal/mol band regardless of the true dynamic range. A model can post an acceptable Pearson correlation while resolving none of the potency differences it is being used to resolve.
 
-**Benchmark contamination.** Graber et al. ([*Nature Machine Intelligence* 2025](https://doi.org/10.1038/s42256-025-01124-5)) found roughly 600 structural similarities between PDBbind training complexes and the CASF test set, affecting **49% of all CASF test complexes**. On a clean split, Pafnucy's Pearson fell from 0.83 to 0.746. Some of the field's reported accuracy is memorized leakage.
+**Benchmark contamination.** Graber et al. ([*Nature Machine Intelligence* 2025](https://doi.org/10.1038/s42256-025-01124-5)) detected *"nearly 600 such similarities"* between PDBbind training and CASF complexes, *"involving 49% of all CASF complexes."* Retrained on their leak-free CleanSplit, Pafnucy's RMSE rose from 1.046 to 1.484 — the model was partly reciting rather than generalising.
+
+Note the direction of that evidence carefully: Pafnucy's Pearson correlation did **not** degrade on the clean split (0.716 → 0.746). Error got worse while correlation held, which is precisely why a single headline metric is a poor way to judge these models.
 
 These findings exist. What does not exist is a way to reproduce them. They are currently spread across one preprint, one company blog, a tracking blog and assorted individual researchers — and none of it is pinned, repeatable, or aggregated.
 
@@ -91,7 +97,9 @@ The local executor is for one user on one machine and does not isolate anything 
 
 ### The first experiment
 
-`examples/3clpro_variance.py` runs SARS-CoV-2 main protease against Boltz-2 N times, varying only the seed, and reports the widest pairwise pose disagreement. 3CLPro is one of the two systems Wan, Zhang, Xue and Coveney used; they observed poses more than 10 Å apart, so that is the line the script checks against.
+`examples/3clpro_variance.py` runs SARS-CoV-2 main protease against Boltz-2 N times, varying only the seed, and reports the widest pairwise pose disagreement. 3CLPro is one of the two targets Wan et al. used, so the affinity behaviour there is at least documented.
+
+The script flags anything above **2 Å**, the conventional threshold for a correct pose in docking evaluation. Note what that means here: it is normally applied between a prediction and a crystal structure. Applying it between two runs of the same model asks a different and easier question — if replicates cannot agree with each other to within the tolerance used to call a pose right, the disagreement is larger than the accuracy being claimed.
 
 ```bash
 python examples/3clpro_variance.py \
@@ -127,4 +135,4 @@ Chosen deliberately over MIT: a reproducibility tool is worth little if someone 
 
 This repository contains no third-party code. The models it evaluates, and any weights or datasets used with it, carry their own licences — several are non-commercial, and that is the user's obligation to check.
 
-Intellectual debts are cited inline: PoseBusters and PoseBench for the evaluation posture, and Wan et al. and Graber et al. for the specific findings this is built to reproduce.
+Intellectual debts are cited inline: PoseBusters and PoseBench for the evaluation posture, and Wan et al. and Graber et al. for the findings that motivated this.

@@ -200,8 +200,8 @@ def main() -> int:
     print()
     if worst == 0.0:
         print("BIT-IDENTICAL — the seed fully determines the output on this machine")
-    elif worst > 10.0:
-        print(f"DIVERGENT — worst pair {worst:.2f} A, past the 10 A Wan et al. report")
+    elif worst > 2.0:
+        print(f"DIVERGENT — worst pair {worst:.2f} A, past the 2 A docking threshold")
     else:
         print(f"variable but bounded — worst pair {worst:.2f} A")
     return 0
