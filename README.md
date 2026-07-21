@@ -68,7 +68,7 @@ pytest
 | **3. First experiment** | Boltz-2 workload, pose comparison, 3CLPro replicate run | **Built, not run** — needs Modal credentials, a GPU and a container digest |
 | **4. The evaluation** | Widen to leak-free splits and the affinity claim; publish tool and preprint | Planned |
 
-The tool layer originally planned as phase 3 — a commercially-clean subset of [Biomni](https://github.com/snap-stanford/Biomni)'s modules — was deferred. Producing one real number matters more than breadth, and the first experiment needs none of it.
+A broader tool layer was originally planned for phase 3 and has been deferred. Producing one real number matters more than breadth, and the first experiment needs none of it.
 
 ### The first experiment
 
@@ -81,7 +81,7 @@ python examples/3clpro_variance.py \
 
 Pose comparison uses no superposition, deliberately. Two poses from the same receptor frame are already comparable, and aligning them first would rotate away the disagreement being measured — a ligand in the wrong pocket would superpose onto the right one and score well.
 
-Phase 2 deliberately does not reuse the common pattern of `exec()`-ing model-generated code in the host process. Biomni's own README notes it "executes LLM-generated code with full system privileges" and should only be run sandboxed; that is correct for a single-user local tool and disqualifying for a shared one.
+Phase 2 deliberately avoids the common pattern of `exec()`-ing model-generated code in the host process under a threading timeout. That design is defensible for a single-user tool on a trusted machine and disqualifying for a shared one: the executing code inherits the host's environment and credentials, state leaks between runs through a shared namespace, and a thread blocked in a C extension cannot be interrupted — so the timeout returns while the work carries on consuming the machine.
 
 ## Prior art this is modelled on
 
@@ -106,4 +106,6 @@ Chosen deliberately over MIT: a reproducibility tool is worth little if someone 
 
 ## Attribution
 
-Builds on work by the Biomni team (Stanford), the Boltz team (MIT Jameel Clinic / Recursion), and the PoseBusters and PoseBench authors. Any model weights or datasets carry their own licences, several of which are non-commercial.
+This repository contains no third-party code. The models it evaluates, and any weights or datasets used with it, carry their own licences — several are non-commercial, and that is the user's obligation to check.
+
+Intellectual debts are cited inline: PoseBusters and PoseBench for the evaluation posture, and Wan et al. and Graber et al. for the specific findings this is built to reproduce.
