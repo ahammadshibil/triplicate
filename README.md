@@ -1,0 +1,92 @@
+# Triplicate
+
+**Reproducible evaluation for biomolecular prediction models.**
+
+Run it three times. Report the spread.
+
+---
+
+## Why
+
+Biomolecular prediction models are evaluated almost entirely on aggregate accuracy against public benchmarks. Three things that practice hides:
+
+**Run-to-run instability.** Wan, Zhang, Xue and Coveney ([arXiv:2603.05532](https://arxiv.org/abs/2603.05532)) ran Boltz-2 across ~38,000 compounds and found poses more than 10 Å apart between repeated runs of the same input, with no significant correlation on the top-100 compounds — the set that actually matters for lead selection. A single-run benchmark number cannot show you this.
+
+**Regression to the mean.** Community benchmarking ([Rowan Scientific](https://rowansci.com/blog/boltz2-benchmarks)) repeatedly finds Boltz-2 compressing predictions into a roughly 2 kcal/mol band regardless of the true dynamic range. A model can post an acceptable Pearson correlation while resolving none of the potency differences it is being used to resolve.
+
+**Benchmark contamination.** Graber et al. ([*Nature Machine Intelligence* 2025](https://doi.org/10.1038/s42256-025-01124-5)) found roughly 600 structural similarities between PDBbind training complexes and the CASF test set, affecting **49% of all CASF test complexes**. On a clean split, Pafnucy's Pearson fell from 0.83 to 0.746. Some of the field's reported accuracy is memorized leakage.
+
+These findings exist. What does not exist is a way to reproduce them. They are currently spread across one preprint, one company blog, a tracking blog and assorted individual researchers — and none of it is pinned, repeatable, or aggregated.
+
+That is the gap Triplicate is for.
+
+## What it does
+
+Pins every variable that determines a result — model version, weights hash, container digest, seed, input — into a content-addressed manifest, then runs the same input N times in isolated containers and reports how far the answers spread.
+
+Determinism is the point. Divergence you can measure is a finding. Divergence you cannot reproduce is an anecdote.
+
+## Status
+
+**Phase 1 of 4. Early.** The provenance and statistics core is implemented and tested. The execution substrate is not built yet — see the roadmap below. Nothing here has produced a published result.
+
+```python
+from triplicate.manifest import Manifest, replicate_manifests
+from triplicate.variance import spread, range_compression
+
+base = Manifest(
+    model="boltz",
+    model_version="2.0.0",
+    weights_sha256="...",
+    container_digest="sha256:...",   # mutable tags are rejected
+    seed=0,
+    input_sha256="...",
+)
+
+runs = replicate_manifests(base, n=3)   # identical but for the seed
+
+# after execution
+spread([7.8, 9.1, 18.4]).range          # 10.6 — unstable
+range_compression(predicted, observed).ratio   # <1 means the model under-spreads
+```
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+## Roadmap
+
+| Phase | Scope | State |
+|---|---|---|
+| **1. Provenance core** | Content-addressed manifests, replicate derivation, spread and range-compression statistics | **Done** — 19 tests |
+| **2. Execution substrate** | Per-run isolated containers, pinned weights, hard timeouts at the container boundary. No shared namespace, no ambient credentials | Next |
+| **3. Tool layer** | Commercially-clean subset of [Biomni](https://github.com/snap-stanford/Biomni)'s tool modules (Apache-2.0) | Planned |
+| **4. The evaluation** | Reproduce the Boltz-2 critiques under controlled conditions on leak-free splits; publish tool and preprint | Planned |
+
+Phase 2 deliberately does not reuse the common pattern of `exec()`-ing model-generated code in the host process. Biomni's own README notes it "executes LLM-generated code with full system privileges" and should only be run sandboxed; that is correct for a single-user local tool and disqualifying for a shared one.
+
+## Prior art this is modelled on
+
+[PoseBusters](https://doi.org/10.1039/D3SC04185A) (Buttenschoen, Morris, Deane, *Chemical Science* 2024) showed that deep-learning docking methods produced physically impossible poses — steric clashes, broken stereochemistry — while posting favourable RMSD numbers. Once physical validity was required, classical Vina and Gold beat every deep-learning method tested.
+
+PB-valid then became a metric the whole field reports. One careful independent evaluation changed how an entire literature presents its results. That is the intended shape of this project: a tool and a paper, not a platform.
+
+[PoseBench](https://www.nature.com/articles/s42256-025-01160-1) (Morehead et al., *Nature Machine Intelligence* 2026) extended that scrutiny to AlphaFold3, Boltz-1 and Chai-1.
+
+## Design commitments
+
+- **Immutable digests only.** A container tag like `latest` silently changes what ran; the manifest refuses it.
+- **Range over standard deviation** for stability checks. One divergent run out of five is a reproducibility failure even when the other four cluster.
+- **Report validity alongside accuracy.** Accuracy without physical validity is the exact failure mode PoseBusters was built to catch.
+- **Leak-controlled splits by default** — [PDBbind CleanSplit](https://doi.org/10.1038/s42256-025-01124-5), [Leak Proof PDBBind](https://arxiv.org/abs/2308.09639). Evaluating on raw PDBbind/CASF measures memorization.
+
+## Licence
+
+AGPL-3.0. The code is free to read, run, modify and self-host. Running a modified version as a network service requires releasing those modifications.
+
+Chosen deliberately over MIT: a reproducibility tool is worth little if someone can fork it, close it, and host the authoritative version. Note the tradeoff — this is a heavier licence than the Apache-2.0 and MIT norms of the surrounding ecosystem, and it may deter some academic contribution.
+
+## Attribution
+
+Builds on work by the Biomni team (Stanford), the Boltz team (MIT Jameel Clinic / Recursion), and the PoseBusters and PoseBench authors. Any model weights or datasets carry their own licences, several of which are non-commercial.
