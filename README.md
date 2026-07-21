@@ -84,8 +84,10 @@ A broader tool layer was originally planned for phase 3 and has been deferred. P
 
 ```bash
 pip install boltz==2.0.0
-python examples/kaggle_variance.py     --smiles "CC(C)(C)c1ccc(cc1)N([C@H](c2cccnc2)C(=O)NC3CCCCC3)C(=O)c4c[nH]cn4" --n 3
+python examples/kaggle_variance.py     --smiles "CC(C)(C)c1ccc(cc1)N([C@H](c2cccnc2)C(=O)NC3CCCCC3)C(=O)c4c[nH]cn4"     --n 3
 ```
+
+**Boltz requires Python >=3.10,<3.13.** Triplicate itself runs on 3.11-3.13, so the ceiling comes from Boltz — check `python --version` before wondering why the install failed. `2.0.0` is pinned for reproducibility, not currency; 2.2.1 is the latest at time of writing, and pinning whichever version you actually intend to characterise is the point.
 
 That SMILES is X77, the non-covalent Mpro inhibitor from [PDB 6W63](https://www.rcsb.org/structure/6W63) — 34 heavy atoms, no warhead. Provenance and the reasoning for choosing it over the covalent alternatives is in [`examples/data/ligands.md`](examples/data/ligands.md). Expect 34 atoms per pose; a different count means the ligand did not parse as intended and the RMSDs are not trustworthy.
 
