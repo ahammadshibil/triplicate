@@ -28,11 +28,14 @@ Determinism is the point. Divergence you can measure is a finding. Divergence yo
 
 ## Status
 
-**Phase 1 of 4. Early.** The provenance and statistics core is implemented and tested. The execution substrate is not built yet — see the roadmap below. Nothing here has produced a published result.
+**Phase 2 of 4.** The provenance core and the execution substrate are implemented and tested. No model has been wired in yet, and nothing here has produced a published result.
+
+One caveat worth stating plainly: the Modal executor's result handling is covered by tests, but the path that actually launches a container requires live Modal credentials and a GPU, and has not been exercised.
 
 ```python
-from triplicate.manifest import Manifest, replicate_manifests
-from triplicate.variance import spread, range_compression
+from triplicate.manifest import Manifest
+from triplicate.executor import run_replicates
+from triplicate.modal_executor import ModalExecutor
 
 base = Manifest(
     model="boltz",
@@ -43,12 +46,13 @@ base = Manifest(
     input_sha256="...",
 )
 
-runs = replicate_manifests(base, n=3)   # identical but for the seed
+report = run_replicates(ModalExecutor(predict), base, n=3)
 
-# after execution
-spread([7.8, 9.1, 18.4]).range          # 10.6 — unstable
-range_compression(predicted, observed).ratio   # <1 means the model under-spreads
+report.complete                      # False if any replicate failed
+report.spread(lambda out: out["rmsd"]).range    # how far apart the answers landed
 ```
+
+Failed replicates are dropped rather than substituted. A timeout is not a value, and imputing one would manufacture agreement that never happened — so `complete` is reported separately from the statistics.
 
 ```bash
 pip install -e ".[dev]"
@@ -59,8 +63,8 @@ pytest
 
 | Phase | Scope | State |
 |---|---|---|
-| **1. Provenance core** | Content-addressed manifests, replicate derivation, spread and range-compression statistics | **Done** — 19 tests |
-| **2. Execution substrate** | Per-run isolated containers, pinned weights, hard timeouts at the container boundary. No shared namespace, no ambient credentials | Next |
+| **1. Provenance core** | Content-addressed manifests, replicate derivation, spread and range-compression statistics | **Done** |
+| **2. Execution substrate** | Per-run isolated containers, weight verification, hard timeouts at the container boundary. No shared namespace, no ambient credentials | **Done** — 42 tests. Live Modal path unexercised |
 | **3. Tool layer** | Commercially-clean subset of [Biomni](https://github.com/snap-stanford/Biomni)'s tool modules (Apache-2.0) | Planned |
 | **4. The evaluation** | Reproduce the Boltz-2 critiques under controlled conditions on leak-free splits; publish tool and preprint | Planned |
 
