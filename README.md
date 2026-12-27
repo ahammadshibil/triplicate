@@ -67,6 +67,39 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Offline claim review
+
+From this checkout, run the synthetic picking-error case with Python 3.11+.
+The files contain private attempt records. Keep them outside public previews.
+
+```bash
+mkdir -p runs
+cd src
+python -m triplicate.review --out ../runs/attempts.json
+python -m triplicate.review --seed-mode varying --out ../runs/varying.json
+python -m json.tool ../runs/attempts.json
+```
+
+The test worker replays a scripted `supports`, timeout, `contradicts` sequence.
+The demo pins seed 7 by default. Varying mode uses 7, 8 and 9. In either
+case there are two successful labels in three attempts and one change across
+the timeout. This exercises the exchange only. A separate subprocess test
+checks a real timeout and a nonzero exit. No votes approve a claim.
+
+The existing `run_replicates` API defaults to varying seeds. Pass
+`seed_mode="fixed"` to repeat a manifest. Its content-derived `run_id` stays
+constant while every execution gets a fresh `attempt_id`. To export labels
+from another local test worker, pin `input_sha256=sha256_text(claim_text)`
+and call `triplicate.review.label_exchange(report, claim_id, claim_text)`.
+
+The private `ac.attempts.v1` JSON includes claim ID and text, the base
+manifest, seed mode and timeout under `config`, and ordered `attempts` with
+both IDs, seed, status and label. Successful labels are `supports`,
+`contradicts` or `insufficient`. A `timeout` or `error` carries a null label
+and stays in `totals.requested`. `label_changes` identifies transitions
+between consecutive successful labels by attempt ID. The export omits stderr
+and worker output beyond the label. Only use synthetic inputs for this demo.
+
 ## Roadmap
 
 | Phase | Scope | State |

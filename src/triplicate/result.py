@@ -30,6 +30,8 @@ class RunResult:
     duration_s: float
     output: dict[str, Any] | None = None
     stderr: str = ""
+    # Execution identity is separate from the content-addressed manifest.
+    attempt_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.status == "ok" and self.output is None:
@@ -54,6 +56,8 @@ class RunResult:
             "output": self.output,
             "stderr": self.stderr,
         }
+        if self.attempt_id is not None:
+            payload["attempt_id"] = self.attempt_id
         Path(path).write_text(
             json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8"
         )
@@ -75,6 +79,7 @@ class RunResult:
             duration_s=payload["duration_s"],
             output=payload["output"],
             stderr=payload.get("stderr", ""),
+            attempt_id=payload.get("attempt_id"),
         )
 
 
@@ -85,7 +90,7 @@ class ReplicateSet:
     results: list[RunResult] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if len({r.run_id for r in self.results}) != len(self.results):
+        if len({r.attempt_id or r.run_id for r in self.results}) != len(self.results):
             raise ValueError("a replicate set cannot contain the same run twice")
 
     @property

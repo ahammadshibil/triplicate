@@ -14,11 +14,12 @@ work carries on consuming the machine.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Protocol
+from uuid import uuid4
 
-from triplicate.manifest import Manifest, replicate_manifests, sha256_file
+from triplicate.manifest import Manifest, SeedMode, replicate_manifests, sha256_file
 from triplicate.result import ReplicateSet, RunResult
 from triplicate.variance import Spread, spread
 
@@ -53,6 +54,8 @@ class ReplicateReport:
 
     base_run_id: str
     replicates: ReplicateSet
+    seed_mode: SeedMode = "varying"
+    timeout_s: float = 600.0
 
     @property
     def n_requested(self) -> int:
@@ -87,13 +90,23 @@ def run_replicates(
     base: Manifest,
     n: int,
     timeout_s: float = 600.0,
+    *,
+    seed_mode: SeedMode = "varying",
 ) -> ReplicateReport:
-    """Run the same input n times, varying only the seed.
+    """Run n independent attempts, optionally keeping even the seed fixed.
 
     Runs sequentially and deliberately. Concurrency would be faster but would
     let replicates contend for the same GPU, and contention is itself a source
     of the variance being measured.
     """
-    manifests = replicate_manifests(base, n)
-    results = [executor.run(m, timeout_s) for m in manifests]
-    return ReplicateReport(base_run_id=base.run_id, replicates=ReplicateSet(results))
+    manifests = replicate_manifests(base, n, seed_mode=seed_mode)
+    results = []
+    for manifest in manifests:
+        result = executor.run(manifest, timeout_s)
+        if result.run_id != manifest.run_id:
+            raise IntegrityError("executor returned a result for a different manifest")
+        results.append(replace(result, attempt_id=uuid4().hex))
+    return ReplicateReport(
+        base_run_id=base.run_id, replicates=ReplicateSet(results),
+        seed_mode=seed_mode, timeout_s=timeout_s,
+    )

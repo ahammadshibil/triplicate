@@ -11,9 +11,10 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 SCHEMA_VERSION = 1
+SeedMode = Literal["varying", "fixed"]
 
 
 def sha256_file(path: str | Path, chunk_size: int = 1 << 20) -> str:
@@ -79,8 +80,10 @@ class Manifest:
         return cls(**data, schema_version=version)
 
 
-def replicate_manifests(base: Manifest, n: int) -> list[Manifest]:
-    """Derive n manifests differing only by seed.
+def replicate_manifests(
+    base: Manifest, n: int, *, seed_mode: SeedMode = "varying"
+) -> list[Manifest]:
+    """Vary the seed by default, or hold it fixed to test repeatability.
 
     This is the core experiment: hold everything else fixed, vary the seed, and
     measure how far the outputs spread. Wan et al. (arXiv:2603.05532) saw
@@ -90,13 +93,15 @@ def replicate_manifests(base: Manifest, n: int) -> list[Manifest]:
     """
     if n < 2:
         raise ValueError("a replicate set needs at least 2 runs")
+    if seed_mode not in ("varying", "fixed"):
+        raise ValueError("seed_mode must be varying or fixed")
     return [
         Manifest(
             model=base.model,
             model_version=base.model_version,
             weights_sha256=base.weights_sha256,
             container_digest=base.container_digest,
-            seed=base.seed + i,
+            seed=base.seed + i if seed_mode == "varying" else base.seed,
             input_sha256=base.input_sha256,
             extra=dict(base.extra),
         )
